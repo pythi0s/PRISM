@@ -1,0 +1,301 @@
+[H[2J[3JPRISM · Pull Request Intelligence for Semantic Mapping
+Mid-semester demo: Phase 2 (synthetic benchmark) and Phase 3 lexical/structural features
+Runs fully offline on the CPU. Output folder: demo_run/
+
+══════════════════════════════════════════════════════════════════════
+ STEP 1/8 · Reproducibility
+ Every record comes from a fixed seed: same seed + same config → identical benchmark (same SHA-256).
+══════════════════════════════════════════════════════════════════════
+$ .venv/bin/python -m prism reproduce --records 500 --seed 42
+
+Reproducibility: same seed → identical benchmark
+────────────────────────────────────────────────
+  seed 42    run 1 : c97bdaa3cdd9fe3a67183779a1f95fc15d3f88a0aa321071e088c5aa88f1f2f0
+  seed 42    run 2 : c97bdaa3cdd9fe3a67183779a1f95fc15d3f88a0aa321071e088c5aa88f1f2f0
+  seed 123         : 055b04ebabf9c4b488f69f6c7ebfe41e05cf4a2e7f16fc1961a78e68944269f9
+  ✔ Same seed and configuration reproduce an identical benchmark
+  ✔ A different seed produces a different benchmark
+
+══════════════════════════════════════════════════════════════════════
+ STEP 2/8 · Generate and validate the benchmark (staged CLI)
+ Stage 1 generates 1,500 PRs; stage 2 runs the validator. We simulate an interruption after stage 2.
+══════════════════════════════════════════════════════════════════════
+$ .venv/bin/python -m prism run-all --output demo_run --records 500 --seed 42 --stop-after validate
+
+Stage 1 · Generate synthetic benchmark
+──────────────────────────────────────
+  Seed 42, 500 PRs per difficulty × 3 difficulties
+  ✔ 1500 pull requests, 360 Jira tickets, 1500 audit records
+  Partition    PRs  Share
+  ───────────  ───  ─────
+  train        900    60%
+  selection    150    10%
+  calibration   75     5%
+  threshold     75     5%
+  test         300    20%
+
+  Files written to demo_run/
+    • pull_requests.csv
+    • jira_tickets.csv
+    • audit.json
+    • splits.json
+    • dataset.json
+  SHA-256 fingerprint: c97bdaa3cdd9fe3a67183779a1f95fc15d3f88a0aa321071e088c5aa88f1f2f0
+
+Stage 2 · Validate benchmark
+────────────────────────────
+  ✔ Unique PR, ticket and audit identifiers
+  ✔ Every linked Jira issue exists in the same partition and difficulty
+  ✔ Every Jira issue was created before the PR that links it (candidate availability)
+  ✔ Canonical task groups never cross partitions (task-group disjoint)
+  ✔ Partitions are non-empty and strictly time ordered (train → … → test)
+  ✔ files_changed is a valid JSON array of paths (file schema)
+  ✔ No audit column (latent_*, clean_*, risk_probability) appears in model inputs
+  ✔ Each partition contains both classes for is_aligned and is_high_risk
+  ✔ SHA-256 fingerprint matches dataset.json
+
+  Benchmark is valid. 1500 PRs checked.
+
+  ✖ Simulated interruption after 'validate'. Continue with --resume.
+
+══════════════════════════════════════════════════════════════════════
+ STEP 3/8 · Run-state file
+ run_state.json records finished stages, so an interrupted run continues without repeating work.
+══════════════════════════════════════════════════════════════════════
+$ .venv/bin/python -m prism status --output demo_run
+
+Run state
+─────────
+  Config    : {'records': 500, 'seed': 42}
+  Status    : interrupted after validate
+    generate   ✔ done
+    validate   ✔ done
+    features   · pending
+    pilot      · pending
+
+══════════════════════════════════════════════════════════════════════
+ STEP 4/8 · Inside the benchmark
+ Difficulty profiles, one example of each misalignment type, and the hidden risk model / audit split.
+══════════════════════════════════════════════════════════════════════
+$ .venv/bin/python -m prism inspect --output demo_run
+
+Difficulty profiles (configured) and realised labels
+────────────────────────────────────────────────────
+  Difficulty  Partial share  Text noise  Label flip  Aligned  None  Partial  Unrelated  Vague
+  ──────────  ─────────────  ──────────  ──────────  ───────  ────  ───────  ─────────  ─────
+  easy                  10%          2%          0%      64%   321       15        136     28
+  medium                45%         10%          2%      64%   321       81         79     19
+  hard                  75%         25%          5%      61%   320      123         37     20
+
+One example of each misalignment type (training partition, hard level)
+──────────────────────────────────────────────────────────────────────
+
+  [NONE]  is_aligned=1  is_high_risk=1
+    Jira PROJ-42-train-hard-12 (module: billing)
+      title       : Schedule delayed processing in billing
+      description : Users need the billing component to schedule delayed processing; add coverage for failures.
+    PR PR-42-601  branch: change/billing
+      title       : billing: queue deferred background work
+      description : Updated billing to queue deferred background work. Current interfaces remain backward compatible.
+      summary     : Adjust billing handlers to queue deferred background work
+      files       : src/billing/handler_0.py, src/billing/handler_1.py, src/billing/handler_2.py, src/billing/handler_3.py, src/billing/handler_4.py, tests/test_billing.py
+
+  [PARTIAL]  is_aligned=0  is_high_risk=1
+    Jira PROJ-42-train-hard-49 (module: storage)
+      title       : Operation: replace cryptographic secrets safely for storage
+      description : Users need the storage component to rotate encryption keys; add checks for failures.
+    PR PR-42-602  branch: change/storage
+      title       : storage: confirm who controls each object
+      description : This update will confirm who controls each object in storage; callers keep the same contract.
+      summary     : Adjust storage handlers to confirm who controls each object
+      files       : src/storage/handler_0.py, src/storage/handler_1.py, tests/test_storage.py
+
+  [UNRELATED]  is_aligned=0  is_high_risk=1
+    Jira PROJ-42-train-hard-57 (module: email)
+      title       : Call: repeat unsuccessful operations for email
+      description : Please repeat unsuccessful operations in email. Keep the current interface backward compatible.
+    PR PR-42-608  branch: change/billing
+      title       : billing: close connections with no recent activity
+      description : For billing, we now close connections with no recent activity. Added checks for the new behavior. Also updated unrelated documentation.
+      summary     : Adjust billing handlers to close connections with no recent activity
+      files       : src/billing/handler_0.py, src/billing/handler_1.py, tests/test_billing.py
+
+  [VAGUE]  is_aligned=0  is_high_risk=0
+    Jira PROJ-42-train-hard-63 (module: email)
+      title       : Call: clean externally supplied values for email
+      description : The email subsystem must sanitize untrusted input. Maintain current functionality.
+    PR PR-42-799  branch: change/email
+      title       : Maintenance
+      description : Minor cleanup
+      summary     : Refactor helpers
+      files       : src/email/handler_0.py, src/email/handler_1.py, tests/test_email.py
+
+Hidden risk model: what the model sees vs. what stays in the audit file
+───────────────────────────────────────────────────────────────────────
+  PR PR-42-301
+  Observable features (model inputs):
+    lines_added            101
+    lines_deleted          45
+    files_count            2
+    critical_file_count    0
+    comment_count          7
+    prior_author_prs       0
+    days_since_author_pr   30
+    test_files_count       0
+  Audit only (never read by models):
+    latent_complexity      -0.390
+    latent_familiarity     -0.250
+    latent_propensity      2.462
+    risk_probability       0.544
+    clean_is_high_risk     1   →  published is_high_risk = 1
+  ✔ pull_requests.csv has 23 columns; audit columns present: none
+
+══════════════════════════════════════════════════════════════════════
+ STEP 5/8 · Tamper detection
+ The SHA-256 fingerprint catches even a one-character change to the data.
+══════════════════════════════════════════════════════════════════════
+$ .venv/bin/python -m prism validate --output demo_run --tamper-demo
+
+Stage 2 · Validate benchmark
+────────────────────────────
+  ✔ Unique PR, ticket and audit identifiers
+  ✔ Every linked Jira issue exists in the same partition and difficulty
+  ✔ Every Jira issue was created before the PR that links it (candidate availability)
+  ✔ Canonical task groups never cross partitions (task-group disjoint)
+  ✔ Partitions are non-empty and strictly time ordered (train → … → test)
+  ✔ files_changed is a valid JSON array of paths (file schema)
+  ✔ No audit column (latent_*, clean_*, risk_probability) appears in model inputs
+  ✔ Each partition contains both classes for is_aligned and is_high_risk
+  ✔ SHA-256 fingerprint matches dataset.json
+
+  Benchmark is valid. 1500 PRs checked.
+
+  Tamper test: changing ONE character ('Maintenance' → 'Maintenanse') in a copy …
+  ✔ Detected → Benchmark hash differs from its generation manifest
+
+══════════════════════════════════════════════════════════════════════
+ STEP 6/8 · Resume: lexical + structural features and the pilot check
+ Resuming skips completed stages, computes the Phase 3 features, then the TF-IDF pilot (slides 10–11).
+══════════════════════════════════════════════════════════════════════
+$ .venv/bin/python -m prism run-all --output demo_run --records 500 --seed 42 --resume
+
+  ↷ Skipping 'generate' — already completed (recorded in run_state.json)
+
+  ↷ Skipping 'validate' — already completed (recorded in run_state.json)
+
+Stage 3 · Lexical and structural alignment features
+───────────────────────────────────────────────────
+  ✔ TF-IDF vocabulary and BM25 IDF fitted on the training partition only (900 PRs + training tickets → 201 terms)
+  ✔ Literal Jira/PR identifiers (PROJ-…, PR-…) removed before scoring
+  ✔ 6 features computed for all 1500 PRs → features.csv
+
+  Mean feature value by misalignment type (all partitions):
+  Type       PRs  TF-IDF    BM25  Ident.  Mod→path  Branch  No desc.
+  ─────────  ───  ──────  ──────  ──────  ────────  ──────  ────────
+  none       962   0.465  24.457   0.197     1.000   0.500     0.056
+  partial    219   0.206   8.390   0.092     1.000   0.500     0.068
+  unrelated  252   0.032   2.996   0.067     0.000   0.000     0.024
+  vague       67   0.188   6.408   0.047     1.000   0.500     0.030
+
+  Reading the table: unrelated PRs lose on module→path and branch (different module);
+  partial PRs keep those structural matches, so only the text features can separate them.
+  Vague PRs still get some TF-IDF here because file paths contain the module name;
+  the pilot (next stage) compares text fields only, so vague PRs score 0 there.
+
+Stage 4 · Pilot check (report Chapter 6, Tables 4–5)
+────────────────────────────────────────────────────
+  300 PRs = first 100 training PRs per difficulty; TF-IDF cosine only; no model trained;
+  selection, calibration, threshold and test partitions are NOT touched.
+
+  Difficulty  PRs  Aligned / misaligned  High-risk share  ROC-AUC                              
+  ──────────  ───  ────────────────────  ───────────────  ───────  ────────────────────────────
+  Easy        100               61 / 39              30%    0.926  ████████████████████████████
+  Medium      100               59 / 41              46%    0.901  ███████████████████████████ 
+  Hard        100               62 / 38              36%    0.763  ███████████████████████     
+  All         300             182 / 118              37%    0.860  ██████████████████████████  
+
+  Misalignment type  PRs  Mean cosine                             
+  ─────────────────  ───  ───────────  ───────────────────────────
+  none               189        0.449  ███████████████████████████
+  partial             44        0.135  ████████                   
+  unrelated           59        0.046  ███                        
+  vague                8        0.000                             
+
+  Label noise check: 182 PRs carry the aligned label; 189 were generated as correctly linked.
+  Saved: demo_run/pilot_results.json and pilot_results.md
+
+  All stages complete: generate, validate, features, pilot
+$ .venv/bin/python -m prism status --output demo_run
+
+Run state
+─────────
+  Config    : {'records': 500, 'seed': 42}
+  Status    : complete
+    generate   ✔ done
+    validate   ✔ done
+    features   ✔ done
+    pilot      ✔ done
+
+══════════════════════════════════════════════════════════════════════
+ STEP 7/8 · Unit tests
+ Seed reproducibility, paraphrase variation, chronology, schemas, hidden-variable exclusion, train-only vocabulary, resume.
+══════════════════════════════════════════════════════════════════════
+$ .venv/bin/python -m pytest -v tests
+============================= test session starts ==============================
+platform linux -- Python 3.10.12, pytest-8.4.2, pluggy-1.7.0 -- /home/btz2kor/projects/personal/PRISM/PRISM_Mid_Term/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/btz2kor/projects/personal/PRISM/PRISM_Mid_Term
+collecting ... collected 16 items
+
+tests/test_data.py::BenchmarkTests::test_class_support_and_chronology PASSED [  6%]
+tests/test_data.py::BenchmarkTests::test_file_schema_and_identifiers PASSED [ 12%]
+tests/test_data.py::BenchmarkTests::test_fingerprint_detects_modified_inputs PASSED [ 18%]
+tests/test_data.py::BenchmarkTests::test_hidden_variables_are_not_features PASSED [ 25%]
+tests/test_data.py::BenchmarkTests::test_paraphrase_and_synonym_variation PASSED [ 31%]
+tests/test_data.py::BenchmarkTests::test_reject_invalid_inputs PASSED    [ 37%]
+tests/test_data.py::BenchmarkTests::test_round_trip PASSED               [ 43%]
+tests/test_data.py::BenchmarkTests::test_seed_reproducibility PASSED     [ 50%]
+tests/test_data.py::BenchmarkTests::test_task_groups_are_disjoint_across_partitions PASSED [ 56%]
+tests/test_pipeline.py::FeatureTests::test_feature_shape_and_empty_description_flag PASSED [ 62%]
+tests/test_pipeline.py::FeatureTests::test_structural_features_follow_module PASSED [ 68%]
+tests/test_pipeline.py::FeatureTests::test_vocabulary_fitted_on_training_only PASSED [ 75%]
+tests/test_pipeline.py::PilotTests::test_pilot_rejects_too_small_benchmark PASSED [ 81%]
+tests/test_pipeline.py::PilotTests::test_pilot_uses_100_training_prs_per_difficulty PASSED [ 87%]
+tests/test_pipeline.py::RunStateTests::test_interrupted_run_resumes_without_repeating_stages PASSED [ 93%]
+tests/test_pipeline.py::RunStateTests::test_refuses_to_overwrite_and_checks_resume_config PASSED [100%]
+
+============================== 16 passed in 1.83s ==============================
+
+══════════════════════════════════════════════════════════════════════
+ STEP 8/8 · Outputs
+ Everything produced by this run.
+══════════════════════════════════════════════════════════════════════
+audit.json
+dataset.json
+feature_summary.json
+features.csv
+jira_tickets.csv
+pilot_results.json
+pilot_results.md
+pull_requests.csv
+run_state.json
+splits.json
+
+Pilot tables (same numbers as slides 10–11):
+# Pilot check: TF-IDF cosine only (training partition, no model trained)
+
+| Difficulty | PRs | Aligned / misaligned | High-risk share | ROC-AUC |
+|---|---|---|---|---|
+| Easy | 100 | 61 / 39 | 30% | 0.926 |
+| Medium | 100 | 59 / 41 | 46% | 0.901 |
+| Hard | 100 | 62 / 38 | 36% | 0.763 |
+| All | 300 | 182 / 118 | 37% | 0.860 |
+
+| Misalignment type | PRs | Mean cosine |
+|---|---|---|
+| none | 189 | 0.449 |
+| partial | 44 | 0.135 |
+| unrelated | 59 | 0.046 |
+| vague | 8 | 0.000 |
+
+Demo complete.
