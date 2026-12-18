@@ -1,0 +1,55 @@
+=== Step 1: generate synthetic data ===
+All 7 checks passed: unique IDs, valid and available tickets, task groups in one split,
+time-ordered splits, file schema, no hidden-data leak, both classes in every split.
+
+Seed 42: 360 Jira tickets, 1500 PRs -> /home/btz2kor/projects/personal/PRISM/PRISM_Simple/data
+SHA-256 fingerprint: 0635fa47387915f1c9ebde315118ff60279aeef4f573de6cd2445a4bda381a8d
+
+difficulty   PRs  aligned  high risk   misalignment types
+easy         500      321        156   {'none': 321, 'partial': 15, 'vague': 28, 'unrelated': 136}
+medium       500      318        199   {'none': 321, 'unrelated': 79, 'partial': 81, 'vague': 19}
+hard         500      303        181   {'none': 320, 'partial': 123, 'unrelated': 37, 'vague': 20}
+
+PRs per split: {'train': 900, 'selection': 150, 'calibration': 75, 'threshold': 75, 'test': 300}
+
+Example of a 'partial' mismatch (same module, different task):
+  Jira : Operation: limit individual resource consumption for email | The email subsystem must enforce per-user quotas. Maintain existing behavior.
+  PR   : email: record sensitive administrator changes | For email, we now record sensitive administrator changes. Added tests for the new behavior.
+
+=== Step 2a: lexical + structural features ===
+Learned a vocabulary of 201 words from 1116 training texts.
+Wrote 1500 rows to /home/btz2kor/projects/personal/PRISM/PRISM_Simple/results/features.csv
+
+Average feature value by misalignment type (all PRs):
+type         PRs tfidf_cosine         bm25 identifier_o module_path_ branch_overl missing_desc
+none         962        0.465       24.457        0.197        1.000        0.500        0.056
+partial      219        0.206        8.390        0.092        1.000        0.500        0.068
+unrelated    252        0.032        2.996        0.067        0.000        0.000        0.024
+vague         67        0.188        6.408        0.047        1.000        0.500        0.030
+
+Reading the table: correct links ('none') score highest, 'unrelated' lowest.
+'partial' links sit in between - same module, so words and paths still overlap.
+That middle group is what the bi-encoder and cross-encoder (still in progress) target.
+
+=== Step 2b: pilot TF-IDF check ===
+Table A - How well TF-IDF cosine separates aligned from misaligned PRs
+
+difficulty  PRs  aligned  misaligned  high-risk  ROC-AUC
+easy        100       61          39        30%    0.926
+medium      100       59          41        46%    0.901
+hard        100       62          38        36%    0.763
+all         300      182         118        37%    0.860
+
+Table B - Average cosine similarity by misalignment type
+
+type        PRs  mean cosine
+none        189        0.449
+partial      44        0.135
+unrelated    59        0.046
+vague         8        0.000
+
+Takeaway: word matching works on 'easy' data but drops on 'hard' data,
+because 'partial' mismatches share many words with the correct ticket.
+This gap is what the bi-encoder and cross-encoder (still in progress) target.
+
+Saved to /home/btz2kor/projects/personal/PRISM/PRISM_Simple/results/pilot_results.txt

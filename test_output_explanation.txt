@@ -1,0 +1,192 @@
+First: what is this demo trying to do?
+A Jira ticket describes work that needs doing. A pull request (PR) describes a code change. PRISM’s goal is to help answer:
+
+Does this code change seem to match the Jira ticket it is linked to?
+
+The demo uses made-up Jira tickets and PRs. That’s useful because we can deliberately create examples where we know the link is correct or incorrect. The demo then tries simple clues—like whether the texts share words—to see how useful those clues are.
+
+“Lexical” just means word-based. A lexical comparison looks at words, not at a deeper understanding of what those words mean.
+
+Step 1: Generating the synthetic data
+“All 7 checks passed”
+The script checked that the generated practice data follows some basic rules:
+
+Unique IDs: each ticket and PR has its own identifier.
+Valid and available tickets: a PR links to a real ticket that already exists by the time the PR is created.
+Task groups stay in one split: examples of the same underlying task aren’t spread across training and test partitions.
+Time-ordered splits: the data is divided into progressively later time periods.
+Correct file format: changed file paths are stored in the expected format.
+No hidden-data leak: information kept for auditing isn’t included among the PR fields intended for analysis.
+Both label types exist in every split: each split has examples marked aligned and misaligned, and examples marked high-risk and not high-risk.
+These checks tell us the generated data is organised as intended. They don’t prove that the data perfectly represents real software projects.
+
+“Seed 42”
+The seed is like a recipe number for the random choices in the generator. Using the same seed lets us reproduce the same dataset.
+
+If you run the script again with the same code and settings, it should produce the same data. The seed can be changed to generate a different dataset.
+
+The SHA-256 fingerprint
+This long string is a fingerprint of the generated files. If the generated data changes, the fingerprint will usually change too. It’s a way to check whether two runs produced the same files.
+
+It is not a model score, an encryption result, or a measure of dataset quality.
+
+“360 Jira tickets, 1,500 PRs”
+The generator made:
+
+1,500 PRs—500 at each difficulty level.
+360 Jira tickets—the tickets used as possible links for those PRs.
+The three difficulty levels are easy, medium, and hard. They describe how challenging the generated mismatches are—not how difficult the code itself is.
+
+The difficulty summary
+For each level, the output shows:
+
+PRs: how many were generated.
+aligned: how many have the final label is_aligned = 1.
+high risk: how many have the final label is_high_risk = 1.
+misalignment types: how the generator created the PR–ticket pair.
+The four types mean:
+
+none: the PR was generated with its correct ticket.
+partial: it was linked to a different task in the same software module. For example, both tasks may be in email, but one is about quotas and the other is about administrator alerts.
+unrelated: it was linked to a ticket from a different module.
+vague: the PR description is generic, such as “Maintenance” or “Minor cleanup.”
+Those type counts add up to 500 for each difficulty. For example, the easy level has 321 none, 15 partial, 136 unrelated, and 28 vague examples.
+
+Why doesn’t the aligned count always match the none count? The generator sometimes deliberately flips a label to imitate mistakes in real labels. The type tells us how the example was generated; aligned is the final label after any such noise. Easy has no label flips, so its counts match. Medium and hard allow a small amount of label noise, so they can differ.
+
+The high-risk counts are separate. They are generated labels for the risk side of the project. This demo reports them, but it does not train a model to predict risk.
+
+“PRs per split”
+The 1,500 PRs are divided into:
+
+Train: 900
+Selection: 150
+Calibration: 75
+Threshold: 75
+Test: 300
+You can think of these as separate portions reserved for different stages of a planned modelling process. The split design helps prevent reusing the same task as both a training and test example.
+
+Important: this run does not train a completed PRISM model or report its performance on the 300 test examples. The later pilot uses examples from the training portion only.
+
+The partial-mismatch example
+The example shows a Jira ticket about enforcing per-user quotas in email, and a PR about recording administrator changes in email.
+
+Both mention email, so they share a broad topic. But they describe different work. This is a partial mismatch: harder to catch than a ticket from a completely different module.
+
+Step 2a: Lexical and structural features
+This step calculates six clues for each PR–ticket pair and saves them in results/features.csv.
+
+The table shows the average value of each clue for each generated mismatch type. It covers the whole generated dataset, not just the 300 examples used in the pilot.
+
+PRs
+This is the number of examples in each type:
+
+none: 962
+partial: 219
+unrelated: 252
+vague: 67
+Together they make 1,500.
+
+tfidf_cosine
+This measures how much the Jira text and PR text overlap in words. It gives more importance to words that are less common.
+
+The value is between 0 and 1:
+
+Closer to 1 means more word overlap.
+Closer to 0 means less word overlap.
+The averages are:
+
+Correct links (none): 0.465
+Partial mismatches: 0.206
+Unrelated mismatches: 0.032
+Vague examples: 0.188
+This is the main story in the table: correct links tend to share more words with their tickets, while unrelated links share fewer. Partial mismatches sit in the middle because they can still share module-related words.
+
+The vague score may seem unexpectedly higher than the unrelated score. A word-based score can be influenced by common words and templates; it does not understand whether a sentence is genuinely informative.
+
+bm25
+BM25 is another word-based scoring method, commonly used in search engines to rank results. Here it asks, roughly, “How well does the PR text match words from the ticket?”
+
+Its scores are not on the same 0–1 scale as cosine similarity. So don’t compare a BM25 score like 24.457 directly with a cosine score like 0.465. Compare BM25 values within the BM25 column:
+
+Correct links average higher: 24.457
+Partial mismatches are lower: 8.390
+Unrelated mismatches are lower still: 2.996
+identifier_overlap
+This checks the overlap between the distinct words in the Jira text and PR text. It uses a measure called Jaccard overlap:
+
+shared words ÷ all distinct words in either text
+
+It ranges from 0 to 1. For example, correct links average 0.197, while unrelated links average 0.067.
+
+In everyday language: it counts how much of the vocabulary the two descriptions have in common.
+
+module_path_match
+This checks whether the ticket’s module name—such as email or auth—appears in the PR’s changed file paths. The value is 0 or 1 for each example; the table shows the average, so it can be read as a proportion.
+
+For example, 1.000 means every example in that group had a module match.
+
+The result is 1.000 for both none and partial. That makes sense: a partial mismatch is deliberately from the same module. It also shows a limitation of this clue: matching the module doesn’t prove the specific task is right.
+
+branch_overlap
+This checks word overlap between the ticket’s module and the PR’s branch name. A value of 0.500 for same-module examples means the module word matches, but the branch has an additional word too.
+
+It’s a small clue, not proof that the PR and ticket describe the same task.
+
+missing_description
+This is 1 when the PR description is empty and 0 otherwise. The table’s average is therefore the share of examples with a missing description.
+
+For example, 0.056 means about 5.6% of the none examples have an empty description.
+
+What the feature table tells us
+The simple clues help distinguish obvious cases, especially unrelated tickets. But some clues only detect a broad match. A path can mention the right module while the PR still does the wrong task. That’s why word overlap and module matching alone are not enough to solve the full problem.
+
+Step 2b: The pilot TF-IDF check
+The pilot uses 300 PRs: the first 100 training examples from each difficulty level. For each one, it calculates TF-IDF cosine between the linked Jira text and PR text.
+
+It then asks: Does this score tend to put aligned examples above misaligned examples?
+
+No model is trained here. The script is checking one simple score.
+
+Table A: aligned, misaligned, high-risk, ROC-AUC
+Aligned / misaligned tells you how many of the 100 examples have each alignment label.
+High-risk is the share labelled high-risk. It is just a description of the sample; the pilot does not predict it.
+ROC-AUC measures how well the cosine score ranks aligned examples above misaligned examples.
+ROC-AUC is not accuracy. So 0.926 does not mean “the system got 92.6% of PRs right.”
+
+A simple way to read it:
+
+0.5 is about as useful as random ranking.
+Closer to 1.0 means aligned examples tend to get higher scores than misaligned ones.
+0.926 is a strong ranking result on this easy pilot sample.
+0.763 is a weaker result: the score has more difficulty separating the two kinds of examples.
+The results are:
+
+Easy: 0.926
+Medium: 0.901
+Hard: 0.763
+All 300: 0.860
+The score drops on the hard examples. That supports the idea that partial mismatches are more difficult for simple word matching.
+
+Why use the word “pilot”?
+This is an early check using a small sample from the training split. It is not the final evaluation, and it does not show how a finished model performs on unseen test data. Synthetic data is also only an approximation of real projects.
+
+So you can say: “The pilot suggests that word matching has more difficulty with harder generated examples.” Avoid saying: “PRISM gets 86% accuracy.”
+
+Table B: mean cosine by mismatch type
+This table shows the average TF-IDF cosine for the 300 pilot examples:
+
+none: 189 examples, average 0.449
+partial: 44 examples, average 0.135
+unrelated: 59 examples, average 0.046
+vague: 8 examples, average 0.000
+The pattern is easy to explain: correct links have the most word overlap; unrelated and vague examples have little; partial mismatches are between those groups.
+
+There are 189 none examples but only 182 labelled aligned in this pilot. That difference is due to the generator’s intentional label noise: a few labels can be flipped to simulate imperfect labels.
+
+A deeper but still simple viva explanation
+“I generated fake Jira tickets and pull requests so I could test examples where the intended link is known. The generator creates correct links and several kinds of incorrect links, then checks that the data is consistent and kept in separate time-based splits. I calculated simple clues, such as shared words, whether the module appears in the changed files, and whether the description is missing. In a small training-only pilot, word similarity ranked correct links better on easy data than on hard data. Partial mismatches are difficult because they can share words and the same module with the ticket while describing a different task. This is a preliminary check of the benchmark and a simple feature—not the final PRISM model or a test-set result.”
+
+If asked what comes next:
+
+“The next step is to add the semantic models that can compare meaning rather than just shared words. Those parts were still in progress at the mid-term stage and are not included in this simple demo.”
