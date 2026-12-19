@@ -68,3 +68,11 @@ The author controls the generator's assumptions. Shared templates, a finite task
 module-to-path mapping and non-empirical risk factors can inflate or distort scores. Very high
 scores on this data should lead to harder held-out data, not to claims of real-world accuracy.
 Validation on real data is future work.
+
+## Reference documentation
+
+- [Data-generation deep dive](./DATA_GENERATION_DEEP_DIVE.md): complete explanation of
+  task construction, splits, mismatch types, hidden risk variables, validation and outputs.
+- [Lexical-analysis deep dive](../2_lexical_analysis/LEXICAL_ANALYSIS_DEEP_DIVE.md):
+  complete explanation of shared loading/tokenization, TF-IDF, BM25, structural features,
+  leakage controls and the pilot ROC-AUC check.

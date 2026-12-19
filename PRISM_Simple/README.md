@@ -19,11 +19,15 @@ mid-semester slides.
 PRISM_Simple/
 ├── 1_data_generation/
 │   ├── generate_data.py        builds the synthetic Jira tickets + PRs, runs 7 checks
-│   └── DATASET_CARD.md         how the benchmark is built, labels, splits, limits
+│   ├── DATASET_CARD.md         how the benchmark is built, labels, splits, limits
+│   └── DATA_GENERATION_DEEP_DIVE.md
+│                              complete data-generation walkthrough
 ├── 2_lexical_analysis/
 │   ├── common.py               shared helpers (load data, tokenize, build texts)
 │   ├── lexical_features.py     six lexical/structural features per PR
-│   └── pilot_tfidf_check.py    pilot: TF-IDF cosine → ROC-AUC per difficulty
+│   ├── pilot_tfidf_check.py    pilot: TF-IDF cosine → ROC-AUC per difficulty
+│   └── LEXICAL_ANALYSIS_DEEP_DIVE.md
+│                              complete lexical-analysis walkthrough
 ├── run_all.sh                  runs all three scripts in order
 ├── data/                       (created) jira_tickets.csv, pull_requests.csv, audit_hidden.csv
 └── results/                    (created) features.csv, pilot_results.txt
